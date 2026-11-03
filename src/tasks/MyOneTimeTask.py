@@ -1,8 +1,6 @@
 import re
 
-from qfluentwidgets import FluentIcon
-
-from ok import og
+from ok import Icon, og
 from src.tasks.MyBaseTask import MyBaseTask
 
 
@@ -12,7 +10,7 @@ class MyOneTimeTask(MyBaseTask):
         super().__init__(*args, **kwargs)
         self.name = "Configuration Demo Task"
         self.description = "Demonstrates every configuration widget for English to Chinese translation."
-        self.icon = FluentIcon.SYNC
+        self.icon = Icon.SYNC
         self.default_config.update({
             "Drop Down Config": "Drop Down Value 1",
             "Boolean Config": True,

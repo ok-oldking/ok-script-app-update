@@ -93,7 +93,7 @@ def find_pyappify_executable(start_dir=None, environ=None):
         return None
 
     app_root = data_directory.parent
-    exact_launcher_name = "{} Launcher.exe".format(app_name).casefold()
+    executable_name = "{}.exe".format(app_name)
     search_directories = []
     directory = working_directory
     while True:
@@ -103,24 +103,9 @@ def find_pyappify_executable(start_dir=None, environ=None):
         directory = directory.parent
 
     for directory in search_directories:
-        try:
-            candidates = [
-                candidate
-                for candidate in directory.iterdir()
-                if candidate.is_file()
-                and candidate.suffix.casefold() == ".exe"
-                and candidate.name.casefold().startswith(app_name.casefold())
-            ]
-        except OSError:
-            continue
-        if candidates:
-            candidates.sort(
-                key=lambda candidate: (
-                    candidate.name.casefold() != exact_launcher_name,
-                    candidate.name.casefold(),
-                )
-            )
-            return str(candidates[0].resolve())
+        candidate = directory / executable_name
+        if candidate.is_file():
+            return str(candidate.resolve())
     return None
 
 
@@ -332,8 +317,8 @@ def _require_pyappify_executable():
     if not pyappify_executable:
         raise FileNotFoundError(
             "PyAppify executable was not found. Set PYAPPIFY_EXECUTABLE to an "
-            "existing executable or place an executable whose name starts with the app name "
-            "in the working directory or a parent directory."
+            "existing executable or place <app_name>.exe between the working directory "
+            "and the app root."
         )
     return pyappify_executable
 
@@ -427,6 +412,12 @@ def get_version_list(
     if not isinstance(release_only, bool):
         raise TypeError("release_only must be a boolean")
 
+    if not _is_supported_pyappify_version(pyappify_version):
+        raise RuntimeError(
+            "PyAppify does not support checking for updates for "
+            f"pyappify_version: {pyappify_version}"
+        )
+
     if "PYAPPIFY_PYTHON_TEST" in os.environ:
         if _wait_for_exit(exit_event, 5):
             _raise_if_exit_requested(exit_event)
@@ -446,6 +437,19 @@ def get_version_list(
     if not isinstance(response, list):
         raise RuntimeError("PyAppify returned an invalid version-list response")
     return response
+
+
+def _is_supported_pyappify_version(version):
+    """Return whether a PyAppify version is valid and supports version checks."""
+    if not isinstance(version, str) or not version:
+        return False
+
+    normalized = version[1:] if version.startswith("v") else version
+    parts = normalized.split(".")
+    if not parts or any(not part.isdigit() for part in parts):
+        return False
+
+    return tuple(int(part) for part in parts) >= (1, 2, 2)
 
 
 def get_versions(number_versions=10, release_only=True, timeout=120, exit_event=None):

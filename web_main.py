@@ -1,11 +1,14 @@
-if __name__ == "__main__":
-    from config import config
-    from ok import OK
+"""Compatibility launcher for the desktop UI; ok-script 3 removed the web UI."""
 
-    config = config
-    config["gui"] = {
-        "type": "web",
-        "launch_mode": "pywebview",  # default
-    }
-    ok = OK(config)
-    ok.start()
+import warnings
+
+from ok import OK
+from src.config import config
+
+
+if __name__ == '__main__':
+    warnings.warn(
+        'ok-script 3 removed the web frontend; launching the desktop UI. Use main.py instead.',
+        FutureWarning,
+    )
+    OK(config).start()

@@ -3,12 +3,11 @@ import os
 import numpy as np
 from ok import ConfigOption
 
-version = "v1.1.2"
+version = "v1.1.3"
 #不需要修改version, Github Action打包会自动修改
 
-app_profile = os.environ.get("PYAPPIFY_APP_PROFILE", "")
 gui_config = {
-    'type': 'web' if app_profile.casefold() == 'web' else 'qt',
+    'type': 'qt',
     'window_size': {
         'width': 1200,
         'height': 800,
@@ -16,9 +15,6 @@ gui_config = {
         'min_height': 450,
     },
 }
-if gui_config['type'] == 'web':
-    gui_config['launch_mode'] = 'pywebview'
-
 key_config_option = ConfigOption('Game Hotkey Config', { #全局配置示例
     'Echo Key': 'q',
     'Liberation Key': 'r',
