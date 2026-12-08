@@ -3,7 +3,7 @@
 from PySide6.QtGui import QColor
 
 from ok.ui.qt.kit.icons import icon_file
-from ok.ui.qt.kit.theme import FONT_FAMILY, MONO_FONT_FAMILY, rgba
+from ok.ui.qt.kit.theme import FONT_FAMILY, MONO_FONT_FAMILY, Backdrop, rgba
 
 _TEMPLATE = """
 QWidget {{
@@ -12,11 +12,11 @@ QWidget {{
     font-size: 13px;
 }}
 QWidget#kitRoot, KitWindow {{
-    background: {window};
+    background: {window_bg};
 }}
 QWidget#kitSidebar {{
-    background: {sidebar};
-    border-right: 1px solid {separator};
+    background: {sidebar_bg};
+    border-right: 1px solid {frame_separator};
 }}
 
 QLabel {{ background: transparent; }}
@@ -95,11 +95,12 @@ TabItem {{
     border-radius: 7px;
 }}
 TabItem:hover {{ background: {control_hover}; }}
-/* One outline only: the strip's. The selected tab is marked by its fill. */
-TabItem:checked {{ background: {accent_soft_strong}; }}
+/* One outline only: the strip's. TabStrip paints the selected tab's fill (or
+   underline) so it can travel between tabs. */
+TabItem:checked {{ background: transparent; }}
 TabItem[look="underline"] {{ border: 0; border-radius: 0; border-bottom: 2px solid transparent; }}
 TabItem[look="underline"]:hover {{ background: transparent; }}
-TabItem[look="underline"]:checked {{ background: transparent; border-bottom: 2px solid {accent}; }}
+TabItem[look="underline"]:checked {{ background: transparent; }}
 TabItem QLabel#tabText {{ color: {text_secondary}; }}
 TabItem QLabel#tabText[selected="true"] {{ color: {text}; font-weight: 600; }}
 TabItem QLabel#tabCount {{
@@ -109,12 +110,12 @@ TabItem QLabel#tabCount[selected="true"] {{ color: #FFFFFF; background: {accent_
 
 Pill {{
     font-size: 11.5px; font-weight: 500; border-radius: 6px; padding: 1px 8px;
-    color: {text_secondary}; background: {control}; border: 1px solid {border_strong};
+    color: {text_secondary}; background: transparent; border: 1px solid transparent;
 }}
-Pill[tone="accent"] {{ color: {text}; background: {accent_soft}; border-color: {accent_line}; }}
-Pill[tone="success"] {{ color: {success}; background: {success_soft}; border-color: {success_line}; }}
-Pill[tone="warning"] {{ color: {warning}; background: {warning_soft}; border-color: {warning_line}; }}
-Pill[tone="danger"] {{ color: {danger}; background: {danger_soft}; border-color: {danger_line}; }}
+Pill[tone="accent"] {{ color: {text}; }}
+Pill[tone="success"] {{ color: {success}; }}
+Pill[tone="warning"] {{ color: {warning}; }}
+Pill[tone="danger"] {{ color: {danger}; }}
 
 QLineEdit, QAbstractSpinBox, QTextEdit, QPlainTextEdit {{
     background: {control};
@@ -136,8 +137,8 @@ QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {{
     subcontrol-origin: border; width: 22px; border: 0; background: transparent;
 }}
 QAbstractSpinBox::up-button:hover, QAbstractSpinBox::down-button:hover {{ background: {control_hover}; border-radius: 4px; }}
-QAbstractSpinBox::up-arrow {{ image: url({chevron_up}); width: 12px; height: 12px; }}
-QAbstractSpinBox::down-arrow {{ image: url({chevron_down}); width: 12px; height: 12px; }}
+QAbstractSpinBox::up-arrow {{ image: url("{chevron_up}"); width: 12px; height: 12px; }}
+QAbstractSpinBox::down-arrow {{ image: url("{chevron_down}"); width: 12px; height: 12px; }}
 NumberBox {{
     background: {control};
     border: 1px solid {border_strong};
@@ -149,19 +150,20 @@ NumberBox Button#numberMinus {{ border-right: 1px solid {border_strong}; border-
 NumberBox Button#numberPlus {{ border-left: 1px solid {border_strong}; border-top-right-radius: 7px; border-bottom-right-radius: 7px; }}
 
 QComboBox {{
+    combobox-popup: 0;
     background: {control};
     border: 1px solid {border_strong};
     border-radius: 8px;
-    padding: 0 30px 0 12px;
+    padding: 0 0 0 12px;
     min-height: 34px;
 }}
 QComboBox:hover {{ background: {control_hover}; }}
 QComboBox:focus, QComboBox:on {{ border-color: {accent}; }}
 QComboBox:disabled {{ color: {text_disabled}; background: transparent; border-color: {border}; }}
 QComboBox::drop-down {{ border: 0; width: 28px; subcontrol-origin: padding; subcontrol-position: center right; }}
-QComboBox::down-arrow {{ image: url({chevron_down}); width: 14px; height: 14px; }}
-QComboBox::down-arrow:disabled {{ image: url({chevron_down_disabled}); }}
-QComboBox QAbstractItemView {{
+QComboBox::down-arrow {{ image: url("{chevron_down}"); width: 14px; height: 14px; }}
+QComboBox::down-arrow:disabled {{ image: url("{chevron_down_disabled}"); }}
+QComboBox QAbstractItemView, QListView#comboPopupList {{
     background: {surface_alt};
     border: 1px solid {border_strong};
     border-radius: 8px;
@@ -171,9 +173,20 @@ QComboBox QAbstractItemView {{
     selection-color: {text};
 }}
 QComboBox QAbstractItemView::item {{ min-height: 30px; padding: 0 8px; border-radius: 6px; }}
-QComboBox QAbstractItemView::item:hover {{ background: {control_hover}; }}
+QComboBox QAbstractItemView::item:hover, QListView#comboPopupList::item:hover {{ background: {control_hover}; }}
+QListView#comboPopupList {{
+    padding: 0;
+    selection-background-color: {combo_selection};
+}}
+QListView#comboPopupList::item {{
+    min-height: 29px; margin: 2px 6px; padding: 0 10px; border-radius: 5px;
+}}
+QListView#comboPopupList::item:selected {{
+    background: {combo_selection}; color: {text};
+}}
 
 QCheckBox, QRadioButton {{ spacing: 8px; background: transparent; }}
+QCheckBox {{ padding: 1px 0; }}
 QCheckBox:disabled, QRadioButton:disabled {{ color: {text_disabled}; }}
 QCheckBox::indicator, QRadioButton::indicator {{
     width: 16px; height: 16px;
@@ -183,7 +196,7 @@ QCheckBox::indicator, QRadioButton::indicator {{
 QCheckBox::indicator {{ border-radius: 5px; }}
 QRadioButton::indicator {{ border-radius: 9px; }}
 QCheckBox::indicator:hover, QRadioButton::indicator:hover {{ border-color: {accent}; }}
-QCheckBox::indicator:checked {{ background: {accent}; border-color: {accent}; image: url({check_white}); }}
+QCheckBox::indicator:checked {{ background: {accent}; border-color: {accent}; image: url("{check_white}"); }}
 QRadioButton::indicator:checked {{ border: 5px solid {accent}; background: #FFFFFF; width: 8px; height: 8px; }}
 QCheckBox::indicator:disabled, QRadioButton::indicator:disabled {{ border-color: {border}; background: transparent; }}
 
@@ -254,7 +267,7 @@ Toast {{
 }}
 
 QWidget#kitTitleBar {{
-    background: {sidebar};
+    background: {sidebar_bg};
     border-bottom: 1px solid {separator};
 }}
 QLabel#titleBadge {{
@@ -267,7 +280,8 @@ NavItem {{
     border-radius: 8px;
 }}
 NavItem:hover {{ background: {control_hover}; }}
-NavItem:checked {{ background: {accent_soft}; border-color: {accent_line_nav}; }}
+/* NavigationView paints the selection highlight so it can travel between items. */
+NavItem:checked {{ background: transparent; border-color: transparent; }}
 NavItem QLabel#navText {{ color: {text_nav}; font-size: 13.5px; }}
 NavItem QLabel#navText[selected="true"] {{ color: {text}; font-weight: 600; }}
 NavItem QLabel#navDot {{ background: {accent}; border-radius: 3px; }}
@@ -285,9 +299,9 @@ OptionCard:hover {{ border-color: {border_strong}; }}
 OptionCard[selected="true"] {{ background: {accent_soft_weak}; border-color: {accent_line}; }}
 QWidget#kitTitleBar[fused="true"] {{ border-bottom: 0; }}
 RunBar {{
-    background: {sidebar};
+    background: {sidebar_bg};
     border: 0;
-    border-bottom: 1px solid {separator};
+    border-bottom: 1px solid {frame_separator};
 }}
 ConnectionPill {{
     background: transparent;
@@ -400,6 +414,10 @@ QPushButton#sectionHeader {{
     border-top-left-radius: 12px;
     border-top-right-radius: 12px;
 }}
+QPushButton#sectionHeader[collapsed="true"] {{
+    border-bottom-color: transparent;
+    border-radius: 11px;
+}}
 QPushButton#sectionHeader:hover {{ background: {control_hover}; }}
 QLabel[role="chip"] {{
     font-size: 11.5px; color: {text_secondary}; background: {control}; border: 1px solid {border_strong};
@@ -409,6 +427,23 @@ DialogPanel {{
     background: {surface_alt};
     border: 1px solid {border_strong};
     border-radius: 14px;
+}}
+DialogPanel QLabel#dialogTitle {{
+    font-size: 18px;
+    font-weight: 700;
+}}
+DialogPanel QLabel#dialogMessage {{
+    font-size: 14px;
+    color: {text_dialog};
+}}
+DialogPanel QLabel#dialogMessage[tone="danger"] {{
+    color: {danger};
+}}
+DialogPanel QLabel#dialogMessage[tone="warning"] {{
+    color: {warning};
+}}
+DialogPanel QLabel#dialogMessage[tone="success"] {{
+    color: {success};
 }}
 """
 
@@ -423,7 +458,13 @@ def build_stylesheet(manager) -> str:
     accent = manager.accent()
     dark = manager.is_dark()
     success, warning, danger = (QColor(tokens[name]) for name in ("success", "warning", "danger"))
+    window_bg, sidebar_bg = (manager.background(name) for name in ("window", "sidebar"))
     return _TEMPLATE.format(
+        combo_selection="rgba(255, 255, 255, 0.08)" if manager.is_dark() else "rgba(0, 0, 0, 0.04)",
+        window_bg=rgba(window_bg, window_bg.alphaF()),
+        sidebar_bg=rgba(sidebar_bg, sidebar_bg.alphaF()),
+        # With a backdrop the content layer's own edge separates it from the frame.
+        frame_separator=tokens["separator"] if manager.backdrop() == Backdrop.NONE else "transparent",
         font=FONT_FAMILY,
         mono=MONO_FONT_FAMILY,
         accent=accent.name(),
@@ -434,9 +475,9 @@ def build_stylesheet(manager) -> str:
         accent_soft_strong=rgba(accent, 0.18),
         accent_line=rgba(accent, 0.6),
         accent_line_soft=rgba(accent, 0.55),
-        accent_line_nav=rgba(accent, 0.35),
         accent_soft_weak=rgba(accent, 0.1),
         text_nav=tokens["text"] if not dark else "#CFCFDA",
+        text_dialog="#D4D4DD" if dark else "#3A3A42",
         accent_count=rgba(accent, 0.45 if dark else 0.9),
         success_soft=rgba(success, 0.1),
         success_line=rgba(success, 0.3),

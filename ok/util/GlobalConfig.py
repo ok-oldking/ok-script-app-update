@@ -15,8 +15,19 @@ APP_LAUNCHER_ACTION = 'Launcher'
 APP_LAUNCHER_OPEN = 'Open Launcher'
 KILL_LAUNCHER_AFTER_START = 'Kill Launcher After Start'
 ENABLE_MCP_SERVER = 'Enable MCP Server'
+CREATE_START_MENU_SHORTCUT = 'Create Start Menu Shortcut'
+CREATE_DESKTOP_SHORTCUT = 'Create Desktop Shortcut'
 NOTIFICATION_OPTION_NAME = 'Notification'
 SYSTEM_NOTIFICATION_ENABLED = 'System Notification'
+BARK_NOTIFICATION_ENABLED = 'Bark Notification'
+BARK_SERVER_URL = 'Bark Server URL'
+BARK_DEVICE_KEY = 'Bark Device Key'
+BARK_GROUP = 'Bark Group'
+BARK_ICON = 'Bark Icon'
+BARK_SOUND = 'Bark Sound'
+BARK_LEVEL = 'Bark Level'
+BARK_URL = 'Bark URL'
+BARK_ARCHIVE = 'Bark Archive'
 DISCORD_NOTIFICATION_ENABLED = 'Discord Notification'
 DISCORD_WEBHOOK = 'Discord Webhook'
 QQ_NOTIFICATION_ENABLED = 'QQ Desktop Notification (Not Reliable)'
@@ -32,6 +43,9 @@ QQ_BOT_NOTIFICATION_ENABLED = 'QQ Bot API Notification'
 QQ_BOT_APP_ID = 'QQ Bot API App ID'
 QQ_BOT_TOKEN = 'QQ Bot API Token'
 QQ_BOT_CHANNEL_ID = 'QQ Bot API Channel ID'
+PUSHPLUS_NOTIFICATION_ENABLED = 'PushPlus Notification'
+PUSHPLUS_TOKEN = 'PushPlus Token'
+PUSHPLUS_TOPIC = 'PushPlus Topic'
 SMTP_NOTIFICATION_ENABLED = 'SMTP Notification'
 SMTP_HOST = 'SMTP Host'
 SMTP_PORT = 'SMTP Port'
@@ -56,26 +70,84 @@ UPDATE_METHOD_LABELS = {
 }
 UPDATE_METHOD_VALUES = {value: label for label, value in UPDATE_METHOD_LABELS.items()}
 
+# Settings show Basic Options in these groups, ordered by each group's first key.
+BASIC_GROUP_GAME = 'Game'
+BASIC_GROUP_TASKS = 'Tasks'
+BASIC_GROUP_APPLICATION = 'Application'
+BASIC_GROUP_SHORTCUTS = 'Shortcuts'
+BASIC_GROUP_DEVELOPER = 'Developer'
+BASIC_GROUP_BLUR = 'Blur'
+
 _basic_options_default = {
-    ENABLE_MCP_SERVER: False,
     'Auto Start Game When App Starts': False,
-    'Minimize Window to System Tray when Closing': False,
-    'Mute Game while in Background': False,
-    'Auto Resize Game Window': True,
     'Exit App when Game Exits': False,
-    'Use DirectML': 'Yes',
-    'Trigger Interval': 1,
+    'Auto Resize Game Window': True,
+    'Mute Game while in Background': False,
+    'Launch with DX11': False,
     'Start/Stop': 'F9',
+    'Trigger Interval': 1,
+    'Minimize Window to System Tray when Closing': False,
     KILL_LAUNCHER_AFTER_START: True,
-    'Launch with DX11': False
+    CREATE_START_MENU_SHORTCUT: True,
+    CREATE_DESKTOP_SHORTCUT: True,
+    ENABLE_MCP_SERVER: False,
 }
-_basic_options_type = {'Use DirectML': {'type': "drop_down", 'options': ['Auto', 'Yes', 'No']},
-                       ENABLE_MCP_SERVER: {'type': 'mcp_server'},
+_basic_options_group = {
+    'Auto Start Game When App Starts': BASIC_GROUP_GAME,
+    'Exit App when Game Exits': BASIC_GROUP_GAME,
+    'Auto Resize Game Window': BASIC_GROUP_GAME,
+    'Mute Game while in Background': BASIC_GROUP_GAME,
+    'Launch with DX11': BASIC_GROUP_GAME,
+    'Start/Stop': BASIC_GROUP_TASKS,
+    'Trigger Interval': BASIC_GROUP_TASKS,
+    'Minimize Window to System Tray when Closing': BASIC_GROUP_APPLICATION,
+    KILL_LAUNCHER_AFTER_START: BASIC_GROUP_APPLICATION,
+    CREATE_START_MENU_SHORTCUT: BASIC_GROUP_SHORTCUTS,
+    CREATE_DESKTOP_SHORTCUT: BASIC_GROUP_SHORTCUTS,
+    ENABLE_MCP_SERVER: BASIC_GROUP_DEVELOPER,
+    'Enable Blur': BASIC_GROUP_BLUR,
+    'Blur Algorithm': BASIC_GROUP_BLUR,
+    'Blur Interval': BASIC_GROUP_BLUR,
+}
+_shortcut_options_default = {
+    CREATE_START_MENU_SHORTCUT: True,
+    CREATE_DESKTOP_SHORTCUT: True,
+}
+_shortcut_options_description = {
+    CREATE_START_MENU_SHORTCUT: 'Create or update the Start Menu shortcut when the app starts',
+    CREATE_DESKTOP_SHORTCUT: 'Create or update the Desktop shortcut when the app starts',
+}
+_basic_options_type = {ENABLE_MCP_SERVER: {'type': 'mcp_server'},
                        'Start/Stop': {'type': "drop_down", 'options': ['None', 'F9', 'F10', 'F11', 'F12']}}
-_basic_options_description = {'Use DirectML': 'Use GPU to Improve Performance',
-                              ENABLE_MCP_SERVER: 'Allow local coding agents to control this app and run Python code',
+_basic_options_description = {ENABLE_MCP_SERVER: 'Allow local coding agents to control this app and run Python code',
                               'Start/Stop': 'HotKey',
-                              'Trigger Interval': 'Increase Delay between Trigger Tasks to Reduce CPU/GPU Usage(Milliseconds)'}
+                              'Trigger Interval': 'Increase Delay between Trigger Tasks to Reduce CPU/GPU Usage(Milliseconds)',
+                              **_shortcut_options_description}
+
+
+def shortcut_supported():
+    """Whether the installed pyappify can create shortcuts on this system."""
+    if os.name != 'nt':
+        return False
+    try:
+        import pyappify
+    except ImportError:
+        return False
+    return callable(getattr(pyappify, 'create_shortcut', None))
+
+
+def _apply_basic_option_groups(config_type, keys):
+    """Tag known Basic Options keys with their settings group, copying each type dict."""
+    for key in keys:
+        group = _basic_options_group.get(key)
+        if group is None:
+            continue
+        the_type = config_type.get(key)
+        if isinstance(the_type, dict) and the_type.get('hidden'):
+            continue
+        config_type[key] = {**(the_type if isinstance(the_type, dict) else {}), 'group': group}
+
+
 _blur_options_default = {'Enable Blur': False, 'Blur Algorithm': 'Inpaint', 'Blur Interval': 1}
 _blur_options_type = {
     'Enable Blur': {'sub_configs': {True: ['Blur Algorithm', 'Blur Interval']}},
@@ -97,6 +169,7 @@ def create_basic_options(enable_blur=False):
         default.update(_blur_options_default)
         config_type.update(_blur_options_type)
         description.update(_blur_options_description)
+    _apply_basic_option_groups(config_type, default)
     return ConfigOption('Basic Options', default, config_type=config_type,
                         config_description=description, icon=Icon.GAME)
 
@@ -107,6 +180,15 @@ basic_options = create_basic_options()
 def create_notification_options():
     default = {
         SYSTEM_NOTIFICATION_ENABLED: True,
+        BARK_NOTIFICATION_ENABLED: False,
+        BARK_SERVER_URL: 'https://api.day.app',
+        BARK_DEVICE_KEY: '',
+        BARK_GROUP: '',
+        BARK_ICON: '',
+        BARK_SOUND: '',
+        BARK_LEVEL: 'active',
+        BARK_URL: '',
+        BARK_ARCHIVE: 'App Default',
         DISCORD_NOTIFICATION_ENABLED: False,
         DISCORD_WEBHOOK: '',
         TELEGRAM_NOTIFICATION_ENABLED: False,
@@ -118,6 +200,9 @@ def create_notification_options():
         QQ_BOT_APP_ID: '',
         QQ_BOT_TOKEN: '',
         QQ_BOT_CHANNEL_ID: '',
+        PUSHPLUS_NOTIFICATION_ENABLED: False,
+        PUSHPLUS_TOKEN: '',
+        PUSHPLUS_TOPIC: '',
         SMTP_NOTIFICATION_ENABLED: False,
         SMTP_HOST: '',
         SMTP_PORT: 587,
@@ -133,6 +218,17 @@ def create_notification_options():
         WECHAT_NICKNAME: '',
     }
     config_type = {
+        BARK_NOTIFICATION_ENABLED: {
+            'sub_configs': {True: [BARK_SERVER_URL, BARK_DEVICE_KEY, BARK_GROUP,
+                                   BARK_ICON, BARK_SOUND, BARK_LEVEL, BARK_URL, BARK_ARCHIVE]}},
+        BARK_SERVER_URL: {'type': 'line_edit', 'minimum_width': 480, 'maximum_width': 640},
+        BARK_DEVICE_KEY: {'type': 'line_edit'},
+        BARK_GROUP: {'type': 'line_edit'},
+        BARK_ICON: {'type': 'line_edit', 'minimum_width': 480, 'maximum_width': 640},
+        BARK_SOUND: {'type': 'line_edit'},
+        BARK_LEVEL: {'type': 'drop_down', 'options': ['active', 'passive', 'timeSensitive', 'critical']},
+        BARK_URL: {'type': 'line_edit', 'minimum_width': 480, 'maximum_width': 640},
+        BARK_ARCHIVE: {'type': 'drop_down', 'options': ['App Default', 'Save', 'Do Not Save']},
         DISCORD_NOTIFICATION_ENABLED: {'sub_configs': {True: [DISCORD_WEBHOOK]}},
         DISCORD_WEBHOOK: {
             'type': 'line_edit', 'minimum_width': 480, 'maximum_width': 640},
@@ -143,6 +239,10 @@ def create_notification_options():
         WECOM_NOTIFICATION_ENABLED: {'sub_configs': {True: [WECOM_WEBHOOK]}},
         QQ_BOT_NOTIFICATION_ENABLED: {
             'sub_configs': {True: [QQ_BOT_APP_ID, QQ_BOT_TOKEN, QQ_BOT_CHANNEL_ID]}},
+        PUSHPLUS_NOTIFICATION_ENABLED: {
+            'sub_configs': {True: [PUSHPLUS_TOKEN, PUSHPLUS_TOPIC]}},
+        PUSHPLUS_TOKEN: {'type': 'line_edit'},
+        PUSHPLUS_TOPIC: {'type': 'line_edit'},
         TELEGRAM_BOT_TOKEN: {'type': 'line_edit'},
         TELEGRAM_CHAT_ID: {'type': 'line_edit'},
         WECOM_WEBHOOK: {'type': 'line_edit', 'minimum_width': 480, 'maximum_width': 640},
@@ -159,6 +259,19 @@ def create_notification_options():
         SMTP_DEFAULT_RECIPIENT: {'type': 'line_edit'},
     }
     descriptions = {
+        BARK_NOTIFICATION_ENABLED: 'Send notifications through the Bark iOS app',
+        BARK_SERVER_URL: 'Bark server URL; do not change unless needed',
+        BARK_DEVICE_KEY: 'Device key registered in the Bark app',
+        BARK_GROUP: 'Notification group; leave empty to send without a group',
+        BARK_ICON: 'Notification icon URL; leave empty to use the app default icon',
+        BARK_SOUND: 'Ringtone name; leave empty to use the app default',
+        BARK_LEVEL: (
+            'Normal: display immediately and wake the screen\n'
+            'Passive: notification list only\n'
+            'Time Sensitive: show during Focus\n'
+            'Critical: sound even in silent mode'),
+        BARK_URL: 'Link to open when the notification is tapped',
+        BARK_ARCHIVE: 'Whether to save notifications in Bark history',
         SYSTEM_NOTIFICATION_ENABLED: 'Show notifications using the Windows system tray',
         DISCORD_NOTIFICATION_ENABLED: 'Send notifications to a Discord webhook',
         DISCORD_WEBHOOK: 'Discord channel webhook URL',
@@ -177,6 +290,9 @@ def create_notification_options():
         QQ_BOT_APP_ID: 'QQ Bot application ID',
         QQ_BOT_TOKEN: 'QQ Bot application token',
         QQ_BOT_CHANNEL_ID: 'QQ channel ID to receive notifications',
+        PUSHPLUS_NOTIFICATION_ENABLED: 'Send notifications through PushPlus (pushplus.plus)',
+        PUSHPLUS_TOKEN: 'User or message token from pushplus.plus',
+        PUSHPLUS_TOPIC: 'Optional group code; leave empty to send only to yourself',
         SMTP_NOTIFICATION_ENABLED: 'Send notifications through an SMTP email server',
         SMTP_HOST: 'SMTP server address (e.g. smtp.qq.com)',
         SMTP_PORT: 'SMTP server port (587 or 465)',
@@ -282,6 +398,16 @@ def register_basic_options(global_config, enable_blur=False):
         registered.config_type = {}
     registered.config_type[ENABLE_MCP_SERVER] = options.config_type[ENABLE_MCP_SERVER]
     registered.config_description.setdefault(ENABLE_MCP_SERVER, options.config_description[ENABLE_MCP_SERVER])
+    # Shortcut options are hidden when pyappify cannot create shortcuts.
+    supported = shortcut_supported()
+    for key, value in _shortcut_options_default.items():
+        config.default[key] = value
+        if key not in config:
+            config[key] = value
+        registered.default_config[key] = value
+        registered.config_description.setdefault(key, _shortcut_options_description[key])
+        if not supported:
+            registered.config_type[key] = {'hidden': True}
     if enable_blur:
         for key, value in _blur_options_default.items():
             if key not in config:
@@ -298,6 +424,8 @@ def register_basic_options(global_config, enable_blur=False):
             if registered.config_type is None:
                 registered.config_type = {}
             registered.config_type.update(_blur_options_type)
+    # Group the known keys last, after the updates above replaced their type dicts.
+    _apply_basic_option_groups(global_config.config_options[options.name].config_type, list(config.keys()))
     return config
 
 

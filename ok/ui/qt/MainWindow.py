@@ -2,9 +2,9 @@ import os
 import threading
 
 import pyappify
-from PySide6.QtCore import QCoreApplication, QEvent, QObject, QSize, Qt, QTimer
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QApplication, QHBoxLayout, QMenu, QStackedWidget, QSystemTrayIcon, QVBoxLayout
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QMenu, QSystemTrayIcon, QVBoxLayout
 
 _pyappify_stop_lock = threading.Lock()
 
@@ -31,17 +31,19 @@ from ok.util.config import Config
 
 from ok.ui.qt.Communicate import communicate
 from ok.ui.qt.common.config import cfg as ui_config
-from ok.ui.qt.kit import Dialog, KitWindow, NavigationView, Theme as KitTheme, set_toast_anchor, show_toast, \
+from ok.ui.qt.kit import AnimatedStackedWidget, ContentLayer, Dialog,KitWindow, NavigationView, Theme as KitTheme, set_toast_anchor, show_toast, \
     theme as kit_theme
+from ok.ui.qt.kit.navigation import NAV_INDICATOR_DURATION
 from ok.ui.qt.kit.theme import set_style_property
 from ok.ui.qt.shell.lazy_page import LazyPage
 from ok.ui.qt.shell.nav_icons import nav_icon
 from ok.ui.qt.shell.run_bar import RunBar
 from ok.ui.qt.util.Alert import alert_error
-from ok.ui.qt.util.pyappify_startup import get_startup_version_change
+from ok.ui.qt.util.pyappify_startup import display_version, get_startup_version_change
 from ok.util.GlobalConfig import basic_options, KILL_LAUNCHER_AFTER_START, NOTIFICATION_OPTION_NAME
 from ok.util.clazz import init_class_by_name
 from ok.util.process import restart_as_admin
+from ok.util.shortcut import create_app_shortcut
 
 from ok.util.logger import Logger
 
@@ -52,8 +54,18 @@ SECTION_GAME = "game"
 SECTION_DEVELOP = "develop"
 
 
-def update_check_delay_ms():
-    return 10_000 if "PYAPPIFY_PYTHON_TEST" in os.environ else 30_000
+def game_starting_or_started(auto_start_enabled=False, start_task_requested=False, start_controller=None,
+                             executor=None):
+    """Whether startup launched, is launching, or will launch the game and its tasks."""
+    if auto_start_enabled or start_task_requested:
+        return True
+    if start_controller is not None and getattr(start_controller, 'starting', False):
+        return True
+    return executor is not None and not getattr(executor, 'paused', True)
+
+
+# Background startup work waits this long after the window is first shown.
+POST_SHOW_STARTUP_DELAY_MS = 500
 
 
 def fit_window_size(width, height, min_width, min_height, available_width, available_height):
@@ -66,10 +78,12 @@ def fit_window_size(width, height, min_width, min_height, available_width, avail
 
 
 class MainWindow(KitWindow):
+    mcp_sdk_loaded = Signal()
 
     def __init__(self, app, config, ok_config, icon, title, version, debug=False, about=None, exit_event=None,
                  global_config=None, executor=None, handler=None):
         super().__init__()
+        self.mcp_sdk_loaded.connect(self._on_mcp_sdk_loaded)
         self._theme_cooldowns = set()
         logger.info('main window __init__')
         self._sync_kit_theme()
@@ -98,16 +112,22 @@ class MainWindow(KitWindow):
         self.navigation.add_section(SECTION_DEVELOP, QCoreApplication.translate("MainWindow", "Develop"))
         self.navigation.current_changed.connect(lambda key: self.switch_to(self._pages[key]))
         self.navigation.compact_changed.connect(self._save_navigation_state)
-        self.stack = QStackedWidget()
+        self.stack = AnimatedStackedWidget(Qt.Orientation.Vertical)
         # The run bar is a toolbar fused to the title bar, so the executor state is always in view.
         self.run_bar = RunBar(exit_event)
         set_style_property(self.title_bar, "fused", True)
 
+        # Pages sit on a content layer; with Mica or Acrylic the material shows only
+        # in the frame around it (title bar, run bar, sidebar).
+        self.content_layer = ContentLayer()
+        layer_layout = QVBoxLayout(self.content_layer)
+        layer_layout.setContentsMargins(0, 0, 0, 0)
+        layer_layout.addWidget(self.stack)
         pages = QHBoxLayout()
         pages.setContentsMargins(0, 0, 0, 0)
         pages.setSpacing(0)
         pages.addWidget(self.navigation)
-        pages.addWidget(self.stack, 1)
+        pages.addWidget(self.content_layer, 1)
         body = QVBoxLayout(self.body)
         body.setContentsMargins(0, 0, 0, 0)
         body.setSpacing(0)
@@ -210,6 +230,13 @@ class MainWindow(KitWindow):
             self.notification_tab = notification_tab
             self.add_page(notification_tab, "bell", self.app.tr(NOTIFICATION_OPTION_NAME), SECTION_GAME)
 
+        # Optional: run the Windows game in a child session (apps opt in with 'child_session').
+        self.child_session_tab = None
+        if config.get('child_session') and config.get('windows') and og.device_manager.child_session_config:
+            from ok.ui.qt.child_session.child_session_tab import ChildSessionTab
+            self.child_session_tab = ChildSessionTab(config, og.device_manager)
+            self.add_page(self.child_session_tab, "monitor", self.tr('Child Session'), SECTION_RUN)
+
         def settings_page():
             from ok.ui.qt.settings.settings_page import SettingsPage
             return SettingsPage()
@@ -219,13 +246,15 @@ class MainWindow(KitWindow):
         from ok.ui.qt.about.AboutTab import AboutTab
         self.about_tab = AboutTab(config, exit_event=exit_event)
         self.add_page(self.about_tab, "info", self.tr('About'), bottom=True)
-        self.update_check_timer = None
+        self.update_toast = None
         if self.about_tab.update_card is not None:
             self.about_tab.update_card.update_available_changed.connect(self._set_about_update_available)
-            self.about_tab.update_card.check_started.connect(self._cancel_scheduled_update_check)
+            self.about_tab.update_card.new_version_available.connect(self._show_new_version_toast)
 
         dev = self.tr('Debug')
         profile = config.get('profile', "")
+        # Shown only: self.version stays the plain version for last_version.
+        version = display_version(version, pyappify)
         self.setWindowTitle(f'{title} {version} {profile} {dev if debug else ""}')
         self.title_bar.set_title(title)
         self.title_bar.set_badge(" ".join(part for part in (version, profile, dev if debug else "") if part))
@@ -283,10 +312,20 @@ class MainWindow(KitWindow):
     def switch_to(self, widget):
         if self.stack.indexOf(widget) < 0:
             return
-        if isinstance(widget, LazyPage):
+        defer_build = isinstance(widget, LazyPage) and not widget.is_built() and self.isVisible()
+        if isinstance(widget, LazyPage) and not defer_build:
             widget.page()
         self.stack.setCurrentWidget(widget)
         self.navigation.set_current(widget.objectName())
+        if defer_build:
+            # Building blocks the event loop, so let the selection highlight land first.
+            QTimer.singleShot(NAV_INDICATOR_DURATION + 20, lambda: self._build_lazy_page(widget))
+
+    def _build_lazy_page(self, widget):
+        if widget.is_built() or self.stack.currentWidget() is not widget:
+            return  # already built, or the user moved on; it builds on the next visit
+        widget.page()
+        self.stack.animate_current()
 
     def current_page(self):
         return self.stack.currentWidget()
@@ -294,21 +333,49 @@ class MainWindow(KitWindow):
     def _set_about_update_available(self, available):
         self.navigation.set_badge(self.about_tab.objectName(), bool(available))
 
-    def _schedule_update_check(self):
+    def _game_starting_or_started(self):
+        from ok import og
+        ok_instance = getattr(og, 'ok', None)
+        args = getattr(ok_instance, 'args', None) or {}
+        return game_starting_or_started(
+            auto_start_enabled=bool(self.basic_global_config.get('Auto Start Game When App Starts')),
+            start_task_requested=bool(args.get('task')),
+            start_controller=getattr(getattr(og, 'app', None), 'start_controller', None),
+            executor=self.executor or getattr(og, 'executor', None),
+        )
+
+    def _startup_update_check(self):
         if self.about_tab.update_card is None:
             return
-        if self.update_check_timer is None:
-            self.update_check_timer = QTimer(self)
-            self.update_check_timer.setSingleShot(True)
-            self.update_check_timer.timeout.connect(self.about_tab.check_for_updates)
-        update_delay = update_check_delay_ms()
-        logger.info(f'schedule pyappify update check in {update_delay}ms')
-        self.update_check_timer.start(update_delay)
+        if self._game_starting_or_started():
+            logger.info('skip startup pyappify update check because the game is starting or started')
+            return
+        logger.info('startup pyappify update check')
+        self.about_tab.check_for_updates(automatic=True)
 
-    def _cancel_scheduled_update_check(self):
-        if self.update_check_timer is not None and self.update_check_timer.isActive():
-            logger.info('cancel scheduled pyappify update check because a check has started')
-            self.update_check_timer.stop()
+    def _show_new_version_toast(self, version):
+        if self.update_toast is not None:
+            self.update_toast.close()
+        self.update_toast = show_toast(
+            self,
+            self.tr('Version {version} is available.').format(version=version),
+            title=self.tr('New version available'),
+            tone='accent',
+            duration=0,
+            actions=[
+                (self.tr('Update'), lambda: self._update_to_version(version), 'primary'),
+                (self.tr('Cancel'), None),
+            ],
+        )
+        self.update_toast.destroyed.connect(self._forget_update_toast)
+
+    def _forget_update_toast(self, *_):
+        self.update_toast = None
+
+    def _update_to_version(self, version):
+        logger.info(f'update to {version} from new version toast')
+        self.switch_to(self.about_tab)
+        self.about_tab.update_card.update_to_version(version)
 
     # --- theme ----------------------------------------------------------------
 
@@ -347,8 +414,9 @@ class MainWindow(KitWindow):
             return self.get_system_accent_color()
 
     def _sync_kit_theme(self):
-        """Apply the saved theme mode and the Windows accent color."""
+        """Apply the saved theme mode, window backdrop and the Windows accent color."""
         kit_theme.set_theme(KitTheme(ui_config.theme_mode))
+        kit_theme.set_backdrop(ui_config.backdrop)
         if accent := self._system_accent():
             kit_theme.set_accent(accent)
 
@@ -512,7 +580,54 @@ class MainWindow(KitWindow):
         if first_show:
             QTimer.singleShot(0, self.bring_to_front)
             QTimer.singleShot(250, self.show_startup_version_change_notice)
-            self._schedule_update_check()
+            # These start worker threads that hold the GIL; started here they delay the
+            # first paint by several hundred milliseconds, so they wait until it is done.
+            QTimer.singleShot(POST_SHOW_STARTUP_DELAY_MS, self._post_show_startup)
+
+    def _post_show_startup(self):
+        if self.exit_event is not None and self.exit_event.is_set():
+            return
+        # The MCP server goes first: an agent may be waiting to connect, and the
+        # update check would compete with it for the GIL.
+        if not self._start_deferred_mcp_server():
+            self._start_background_checks()
+
+    def _start_background_checks(self):
+        self._startup_update_check()
+        create_app_shortcut(self.basic_global_config)
+
+    def _start_deferred_mcp_server(self):
+        """Begin the MCP start ``OK.start`` postponed; False when there is none to do."""
+        from ok import og
+        runtime = getattr(og, 'ok', None)
+        if runtime is None or not runtime.take_deferred_mcp_start():
+            return False
+
+        def preload():
+            # Importing the SDK is the slow part; do it off the GUI thread.
+            try:
+                import mcp.server  # noqa: F401
+                import uvicorn  # noqa: F401
+            except Exception:
+                pass  # start_mcp_server reports the import error
+            self.mcp_sdk_loaded.emit()
+
+        threading.Thread(target=preload, name='McpPreload', daemon=True).start()
+        return True
+
+    def _on_mcp_sdk_loaded(self):
+        from ok import og
+        if self.exit_event is not None and self.exit_event.is_set():
+            return
+        try:
+            og.ok.start_mcp_server()
+        except Exception as error:
+            # As when the server was started before the window: without it this
+            # launch is not what was asked for.
+            logger.error('start mcp server error', error)
+            og.ok.quit()
+            return
+        self._start_background_checks()
 
     # --- geometry -------------------------------------------------------------
 
@@ -618,6 +733,8 @@ class MainWindow(KitWindow):
             self.switch_to(self.diagnosis_page)
         elif index == "about" and self.about_tab is not None:
             self.switch_to(self.about_tab)
+        elif index == "child_session" and self.child_session_tab is not None:
+            self.switch_to(self.child_session_tab)
 
     def startup_task_tab(self):
         """Return the Tasks page, falling back to imported plugin pages."""
@@ -681,8 +798,6 @@ class MainWindow(KitWindow):
 
     def dispose(self):
         """Release app-wide hooks so a replacement window can take over, e.g. after a language change."""
-        if self.update_check_timer is not None:
-            self.update_check_timer.stop()
         self.tray.hide()
         self.run_bar.dispose()
         notification_manager = getattr(self, 'notification_manager', None)

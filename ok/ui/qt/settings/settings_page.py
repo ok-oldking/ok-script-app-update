@@ -12,8 +12,8 @@ from ok.ui.qt.kit.cards import SettingGroup, SettingRow
 from ok.ui.qt.kit.inputs import ComboBox
 from ok.ui.qt.kit.labels import Label
 from ok.ui.qt.kit.tabs import TabStrip
-from ok.ui.qt.kit.theme import set_style_property, theme
-from ok.ui.qt.settings.config_section import ConfigSection, _app_tr
+from ok.ui.qt.kit.theme import Backdrop, set_style_property, supported_backdrops, theme
+from ok.ui.qt.settings.config_section import ConfigSection, _app_tr, group_config_keys
 from ok.util.GlobalConfig import APP_LAUNCHER_OPTION_NAME
 
 ANCHOR_WIDTH = 200
@@ -104,6 +104,19 @@ class SettingsPage(QWidget):
         group.add_row(SettingRow(_t('Application Theme'), _t("Change the appearance of the application"),
                                  self.theme_tabs, control_width=360))
 
+        backdrops = supported_backdrops()
+        if len(backdrops) > 1:  # Windows 11
+            names = {Backdrop.MICA: _t('Mica'), Backdrop.ACRYLIC: _t('Acrylic'), Backdrop.NONE: _t('None')}
+            self.backdrop_tabs = TabStrip()
+            for backdrop in sorted(backdrops, key=list(names).index):
+                self.backdrop_tabs.add_tab(backdrop.value, names[backdrop])
+            # The material in use, which falls back when the saved one is unsupported.
+            self.backdrop_tabs.set_current(theme.backdrop().value)
+            self.backdrop_tabs.current_changed.connect(cfg.set_backdrop)
+            group.add_row(SettingRow(_t('Window Material'),
+                                     _t('Mica tints the window with your wallpaper, Acrylic blurs what is behind it'),
+                                     self.backdrop_tabs, control_width=360))
+
         # Language.AUTO wraps QLocale() and can alias another member, so build the
         # list from the members that actually exist.
         languages = list(Language)
@@ -130,9 +143,20 @@ class SettingsPage(QWidget):
         for name, config, option in configs:
             if getattr(option, 'show_at_tab', False):
                 continue
-            section = ConfigSection(config, option)
-            self.sections.append(section)
-            self._add_section(_app_tr(option.name), section)
+            groups = group_config_keys(config, option.config_type)
+            if groups is None:
+                section = ConfigSection(config, option)
+                self.sections.append(section)
+                self._add_section(_app_tr(option.name), section)
+                continue
+            # A grouped option shows each group as its own section with its own nav entry.
+            for index, (group, keys) in enumerate(groups):
+                section = ConfigSection(config, option, group=group, keys=keys, show_description=index == 0)
+                if section.is_empty:
+                    section.deleteLater()
+                    continue
+                self.sections.append(section)
+                self._add_section(_app_tr(group), section)
 
     # --- navigation -----------------------------------------------------------
 

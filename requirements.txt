@@ -30,6 +30,8 @@ decorator==5.3.1
     # via retry2
 deprecation==2.1.0
     # via adbutils
+dulwich==1.2.22
+    # via pyappify
 h11==0.16.0
     # via
     #   httpcore2
@@ -64,7 +66,7 @@ ok-d3dshot==0.1.5
 ok-pyside-minimal==6.12.0.post2
     # via ok-script
     # via ok-script-app (pyproject.toml)
-onnxocr-ppocrv5==0.0.22
+onnxocr-ppocrv6==0.0.1
     # via ok-script
 opencc==1.2.0
     # via ok-script
@@ -83,16 +85,18 @@ pillow==13.0.0
     #   adbutils
     #   ok-d3dshot
     #   ok-script
-    #   onnxocr-ppocrv5
+    #   onnxocr-ppocrv6
 psutil==7.2.2
     # via
     #   ok-script
     #   pycaw
-    # via ok-script
+    # via
+    #   ok-script-app (pyproject.toml)
+    #   ok-script
 pycaw==20240210
     # via ok-script
 pyclipper==1.4.0
-    # via onnxocr-ppocrv5
+    # via onnxocr-ppocrv6
 pycparser==3.12
     # via cffi
 pydantic==2.14.2
@@ -128,7 +132,7 @@ rpds-py==2026.9.1
     #   jsonschema
     #   referencing
 shapely==2.2.0
-    # via onnxocr-ppocrv5
+    # via onnxocr-ppocrv6
 shiboken6==6.12.0
     # via ok-pyside-minimal
 six==1.17.0
@@ -161,6 +165,8 @@ typing-inspection==0.4.4
     #   mcp
     #   pydantic
 urllib3==2.8.0
-    # via requests
+    # via
+    #   dulwich
+    #   requests
 uvicorn==0.54.0
     # via mcp
